@@ -1,0 +1,7 @@
+[gd_scene format=3 uid="uid://jk6ik1tqqpjf"]
+
+[ext_resource type="Script" uid="uid://c50t0e6l10q30" path="res://scripts/levels/chapter_1_house_to_roofs.gd" id="1_0kmvi"]
+
+[node name="Chapter 1" type="Node3D" unique_id=414430926]
+script = ExtResource("1_0kmvi")
+debug_unlock_all = true
