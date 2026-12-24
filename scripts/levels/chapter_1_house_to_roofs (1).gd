@@ -13,14 +13,29 @@ const GROUND_Y: float = -2.5
 const ROOF_TOP_Y: float = 1.5
 
 @export var debug_unlock_all: bool = false  ## Tick on to test powers without the story.
+@export var debug_prints: bool = true  ## Prints creaks, alerts, spotted, pickup (no audio needed).
 @export var player_spawn: Vector3 = Vector3(3.6, 0.1, 0.0)
 @export var camera_distance: float = 11.0
 @export var camera_height_offset: float = 1.3
 @export var camera_follow_speed: float = 5.0
 
+@export_group("Respawn Fade")
+@export var respawn_fade_out_time: float = 0.5
+@export var respawn_hold_time: float = 0.3
+@export var respawn_fade_in_time: float = 0.5
+
+@export_group("Sound Hooks (drop audio files here)")
+@export var house_ambience_stream: AudioStream  ## Ceiling fan, fridge hum. Loop it.
+@export var street_ambience_stream: AudioStream  ## Crickets, distant generator. Loop it.
+@export var creak_stream: AudioStream  ## Floorboard creak.
+
 var _player: Player
 var _camera: Camera3D
 var _world: Node3D
+var _fade_rect: ColorRect
+var _respawn_tween: Tween
+var _respawn_busy: bool = false
+var _saved_player_process_mode: ProcessMode = PROCESS_MODE_INHERIT
 
 
 func _ready() -> void:
@@ -32,9 +47,11 @@ func _ready() -> void:
 	_build_back_window_and_alley_drop()
 	_build_dead_end_alley()
 	_build_rooftop_climb()
+	_build_ambience()
 	_spawn_props()
 	_spawn_player()
 	_build_camera()
+	_build_respawn_fade()
 
 
 func _process(delta: float) -> void:
@@ -46,6 +63,56 @@ func _process(delta: float) -> void:
 		camera_distance
 	)
 	_camera.global_position = _camera.global_position.lerp(target, 1.0 - exp(-camera_follow_speed * delta))
+
+
+# ---------------------------------------------------------------- Respawn Fade
+
+func _build_respawn_fade() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "RespawnFadeLayer"
+	layer.layer = 100
+	add_child(layer)
+
+	_fade_rect = ColorRect.new()
+	_fade_rect.name = "FadeRect"
+	_fade_rect.color = Color(0.0, 0.0, 0.0, 0.0)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(_fade_rect)
+
+
+func _play_respawn_fade(player_node: Node3D) -> void:
+	if _respawn_busy or _fade_rect == null:
+		return
+	_respawn_busy = true
+
+	if _respawn_tween and _respawn_tween.is_valid():
+		_respawn_tween.kill()
+
+	var target_player: Node3D = player_node if player_node != null else _player
+	if target_player != null:
+		_saved_player_process_mode = target_player.process_mode
+		target_player.process_mode = Node.PROCESS_MODE_DISABLED
+		if target_player is CharacterBody3D:
+			(target_player as CharacterBody3D).velocity = Vector3.ZERO
+
+	_respawn_tween = create_tween()
+	_respawn_tween.tween_property(_fade_rect, "color:a", 1.0, respawn_fade_out_time)\
+		.set_trans(Tween.TRANS_SINE)\
+		.set_ease(Tween.EASE_IN)
+	_respawn_tween.tween_interval(respawn_hold_time)
+	_respawn_tween.tween_callback(func() -> void:
+		if target_player != null and target_player is CharacterBody3D:
+			(target_player as CharacterBody3D).velocity = Vector3.ZERO
+	)
+	_respawn_tween.tween_property(_fade_rect, "color:a", 0.0, respawn_fade_in_time)\
+		.set_trans(Tween.TRANS_SINE)\
+		.set_ease(Tween.EASE_OUT)
+	_respawn_tween.tween_callback(func() -> void:
+		if target_player != null:
+			target_player.process_mode = _saved_player_process_mode
+		_respawn_busy = false
+	)
 
 
 # ---------------------------------------------------------------- Environment
@@ -90,10 +157,35 @@ func _build_house() -> void:
 	_csg(house, "MovingBox_B", Vector3(2.3, 0.4, 0.0), Vector3(0.8, 0.8, 0.8), Color(0.55, 0.42, 0.28))
 	_csg(house, "Suitcase", Vector3(5.2, 0.3, 0.0), Vector3(0.9, 0.6, 0.5), Color(0.25, 0.3, 0.4))
 
-	# Hallway: parents' door ajar + creak hook (no script yet) + amber light zone.
+	# The keepsake: a worn box tucked in the nook behind the moving boxes. Press F to take it.
+	var keepsake := KeepsakePickup.new()
+	var keepsake_mesh := MeshInstance3D.new()
+	keepsake_mesh.name = "KeepsakeMesh"
+	var keepsake_box := BoxMesh.new()
+	keepsake_box.size = Vector3(0.35, 0.2, 0.25)
+	keepsake_mesh.mesh = keepsake_box
+	keepsake_mesh.material_override = _make_material(Color(0.6, 0.5, 0.3))
+	keepsake.add_child(keepsake_mesh)
+	keepsake.visual = keepsake_mesh
+	keepsake.collected.connect(_on_keepsake_collected)
+	_add_box_area(house, keepsake, "Keepsake", Vector3(0.5, 0.15, 0.0), Vector3(0.9, 0.9, 2.0))
+
+	# Hallway: parents' door ajar, a loose floorboard, and a watching zone.
 	_csg(house, "ParentsDoor_BG", Vector3(10.0, 1.1, -0.6), Vector3(0.12, 2.2, 1.0), furniture, false)
-	var creak := Area3D.new()
-	_add_box_area(house, creak, "CreakZone_Hook", Vector3(10.0, 0.3, 0.0), Vector3(2.0, 0.6, 2.0))
+	var spill := _omni(house, "ParentsDoorSpill", Vector3(10.0, 1.2, -0.3), Color(1.0, 0.8, 0.5), 0.0, 5.0)
+
+	var creak := CreakZone.new()
+	creak.creak_stream = creak_stream
+	creak.creaked.connect(_on_creaked)
+	_add_box_area(house, creak, "CreakZone", Vector3(10.0, 0.3, 0.0), Vector3(2.0, 0.6, 2.0))
+
+	var detection := DetectionZone.new()
+	detection.spill_light = spill
+	detection.respawn_position = Vector3(7.0, 0.1, 0.0)
+	detection.alert_changed.connect(_on_alert_changed)
+	detection.player_spotted.connect(_on_player_spotted)
+	_add_box_area(house, detection, "ParentsWatchZone", Vector3(11.5, 1.2, 0.0), Vector3(8.0, 2.4, 3.0))
+
 	var hall_light := _omni(house, "HallwayAmber", Vector3(13.5, 2.6, 0.0), Color(1.0, 0.65, 0.3), 1.3, 5.0)
 	var hall_zone := LightRechargeZone.new()
 	hall_zone.linked_light = hall_light
@@ -179,7 +271,19 @@ func _build_rooftop_climb() -> void:
 func _on_exit_entered(body: Node3D) -> void:
 	if body is Player:
 		chapter_exit_reached.emit()
-		print("Chapter 1 complete: load Chapter 2 here.")
+		var has_keepsake: bool = _player.get_meta("has_keepsake", false)
+		print("Chapter 1 complete. Keepsake collected: ", has_keepsake)
+
+
+# ------------------------------------------------------------------ Sound hooks
+
+func _build_ambience() -> void:
+	var house_ambience := AmbienceZone.new()
+	house_ambience.stream = house_ambience_stream
+	_add_box_area(_world, house_ambience, "HouseAmbience", Vector3(14.0, 1.2, 0.0), Vector3(28.0, 4.0, 4.0))
+	var street_ambience := AmbienceZone.new()
+	street_ambience.stream = street_ambience_stream
+	_add_box_area(_world, street_ambience, "StreetAmbience", Vector3(55.3, 0.0, 0.0), Vector3(53.4, 12.0, 6.0))
 
 
 # ------------------------------------------------------------ Props & player
@@ -250,12 +354,34 @@ func _spawn_player() -> void:
 	add_child(_player)
 
 
-func _on_energy_changed(current: float, max_val: float) -> void:
+func _on_energy_changed(_current: float, _max_val: float) -> void:
 	pass  # Hook for audio/VFX later. No HUD by design.
 
 
 func _on_power_unlocked(power_name: String) -> void:
-	print("Unlocked: ", power_name)
+	_debug("Unlocked: " + power_name)
+
+
+func _on_keepsake_collected(_collector: Node3D) -> void:
+	_debug("Keepsake collected")
+
+
+func _on_creaked(world_position: Vector3, _loudness: float) -> void:
+	_debug("Creak at x=%.1f" % world_position.x)
+
+
+func _on_alert_changed(active: bool) -> void:
+	_debug("Parents alert: " + str(active))
+
+
+func _on_player_spotted(player_node: Node3D) -> void:
+	_debug("Spotted! Back to the hallway.")
+	_play_respawn_fade(player_node)
+
+
+func _debug(message: String) -> void:
+	if debug_prints:
+		print(message)
 
 
 func _build_camera() -> void:

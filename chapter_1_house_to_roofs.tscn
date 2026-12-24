@@ -1,7 +1,10 @@
 [gd_scene format=3 uid="uid://jk6ik1tqqpjf"]
 
-[ext_resource type="Script" uid="uid://c50t0e6l10q30" path="res://scripts/levels/chapter_1_house_to_roofs.gd" id="1_0kmvi"]
+[ext_resource type="Script" uid="uid://b7ac6fsvoh1as" path="res://scripts/levels/chapter_1_house_to_roofs (1).gd" id="1_0kmvi"]
+[ext_resource type="AudioStream" uid="uid://4er52whatsg5" path="res://audio/sfx/room_ambience.wav" id="2_is1lu"]
+[ext_resource type="AudioStream" uid="uid://m04tppoae1y2" path="res://audio/sfx/floor_creak.wav" id="3_84tvj"]
 
 [node name="Chapter 1" type="Node3D" unique_id=414430926]
 script = ExtResource("1_0kmvi")
-debug_unlock_all = true
+house_ambience_stream = ExtResource("2_is1lu")
+creak_stream = ExtResource("3_84tvj")
