@@ -16,11 +16,14 @@ signal collected(collector: Node3D)
 @export var glow_lerp_speed: float = 6.0
 ## Written onto the player with set_meta so later chapters can check it.
 @export var player_meta_key: StringName = &"has_keepsake"
+@export var pickup_stream: AudioStream
+@export var pickup_volume_db: float = -4.0
 
 var _player_in_range: Node3D = null
 var _material: StandardMaterial3D
 var _glow: float = 0.0
 var _collected: bool = false
+var _audio: AudioStreamPlayer
 
 
 func _ready() -> void:
@@ -41,6 +44,13 @@ func _ready() -> void:
 		_material.emission = glow_color
 		visual.material_override = _material
 	_glow = idle_glow
+
+	if pickup_stream != null:
+		_audio = AudioStreamPlayer.new()
+		_audio.stream = pickup_stream
+		_audio.volume_db = pickup_volume_db
+		add_child(_audio)
+
 
 
 func _process(delta: float) -> void:
@@ -67,6 +77,8 @@ func _collect() -> void:
 	if visual != null:
 		visual.visible = false
 	set_deferred("monitoring", false)
+	if _audio != null:
+		_audio.play()
 	collected.emit(collector)
 
 

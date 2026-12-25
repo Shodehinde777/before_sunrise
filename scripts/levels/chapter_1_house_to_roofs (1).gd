@@ -28,6 +28,7 @@ const ROOF_TOP_Y: float = 1.5
 @export var house_ambience_stream: AudioStream  ## Ceiling fan, fridge hum. Loop it.
 @export var street_ambience_stream: AudioStream  ## Crickets, distant generator. Loop it.
 @export var creak_stream: AudioStream  ## Floorboard creak.
+@export var keepsake_pickup_stream: AudioStream
 
 var _player: Player
 var _camera: Camera3D
@@ -116,26 +117,36 @@ func _play_respawn_fade(player_node: Node3D) -> void:
 
 
 # ---------------------------------------------------------------- Environment
-
 func _build_environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.03, 0.05)
+	env.background_color = Color(0.015, 0.022, 0.042)
+
+	# Keep ambient low and cool so practical lights carve the silhouettes.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.25, 0.3, 0.45)
-	env.ambient_light_energy = 0.35
+	env.ambient_light_color = Color(0.22, 0.30, 0.48)
+	env.ambient_light_energy = 0.36
+
+	# Restrained depth fog: separates planes without washing out dark values.
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.09, 0.13, 0.22)
+	env.fog_light_energy = 0.45
+	env.fog_density = 0.0085
+	env.fog_aerial_perspective = 0.12
+
 	var world_env := WorldEnvironment.new()
 	world_env.name = "WorldEnvironment"
 	world_env.environment = env
 	add_child(world_env)
+
 	var moon := DirectionalLight3D.new()
 	moon.name = "MoonLight"
-	moon.rotation_degrees = Vector3(-50.0, -30.0, 0.0)
-	moon.light_color = Color(0.5, 0.6, 1.0)
-	moon.light_energy = 0.25
+	moon.rotation_degrees = Vector3(-54.0, -38.0, 0.0)
+	moon.light_color = Color(0.55, 0.70, 1.0)
+	moon.light_energy = 0.85
+	moon.shadow_enabled = false
 	add_child(moon)
-
-
 # ------------------------------------------------- A) Bedroom & Hallway (spawn)
 
 func _build_house() -> void:
@@ -167,6 +178,7 @@ func _build_house() -> void:
 	keepsake_mesh.material_override = _make_material(Color(0.6, 0.5, 0.3))
 	keepsake.add_child(keepsake_mesh)
 	keepsake.visual = keepsake_mesh
+	keepsake.pickup_stream = keepsake_pickup_stream
 	keepsake.collected.connect(_on_keepsake_collected)
 	_add_box_area(house, keepsake, "Keepsake", Vector3(0.5, 0.15, 0.0), Vector3(0.9, 0.9, 2.0))
 
@@ -280,6 +292,7 @@ func _on_exit_entered(body: Node3D) -> void:
 func _build_ambience() -> void:
 	var house_ambience := AmbienceZone.new()
 	house_ambience.stream = house_ambience_stream
+	house_ambience.volume_db_on = -4.0  # up from -12.0; try -6.0 to -2.0
 	_add_box_area(_world, house_ambience, "HouseAmbience", Vector3(14.0, 1.2, 0.0), Vector3(28.0, 4.0, 4.0))
 	var street_ambience := AmbienceZone.new()
 	street_ambience.stream = street_ambience_stream
